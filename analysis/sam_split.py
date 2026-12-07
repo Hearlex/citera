@@ -94,8 +94,45 @@ def _get_sam(device):
     global _SAM_CACHE
     if _SAM_CACHE is None:
         model, processor = load_sam()
-        _SAM_CACHE = (model.to(device).eval(), processor)
+        model = model.to(device).eval()
+        _chunk_codec_decode(model.audio_codec)
+        _SAM_CACHE = (model, processor)
     return _SAM_CACHE
+
+
+DECODE_CHUNK_FRAMES = 125  # ~5 s of latent frames per decoder call
+DECODE_OVERLAP_FRAMES = 8
+
+
+def _chunk_codec_decode(codec) -> None:
+    """Decode SAM's latents in short overlapping pieces instead of one 30 s call.
+
+    The DACVAE decoder runs with cuDNN off; on a whole 30 s chunk its buffers overflow
+    a 16 GB card into shared memory and one decode takes 9-27 s. In ~5 s pieces it takes
+    ~3 s with a negligible difference (~0.5 % RMS) in the waveform.
+    """
+    if getattr(codec, "_citera_chunked", False):
+        return
+    whole = codec.decode
+    hop = int(codec.hop_length)
+
+    def decode(encoded_frames):
+        import torch
+
+        total = encoded_frames.shape[-1]
+        if total <= DECODE_CHUNK_FRAMES + 2 * DECODE_OVERLAP_FRAMES:
+            return whole(encoded_frames)
+        pieces, start = [], 0
+        while start < total:
+            end = min(total, start + DECODE_CHUNK_FRAMES)
+            a, b = max(0, start - DECODE_OVERLAP_FRAMES), min(total, end + DECODE_OVERLAP_FRAMES)
+            wav = whole(encoded_frames[..., a:b])
+            pieces.append(wav[..., (start - a) * hop : (end - a) * hop])
+            start = end
+        return torch.cat(pieces, dim=-1)
+
+    codec.decode = decode
+    codec._citera_chunked = True
 
 
 def release_sam() -> None:
