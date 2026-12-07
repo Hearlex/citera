@@ -115,7 +115,7 @@ const TrackPicker: React.FC<{ candidates: Track[]; onPick: (id: string) => void;
   const [q, setQ] = useState('');
   const needle = q.trim().toLowerCase();
   const shown = candidates
-    .filter((t) => !needle || t.title.toLowerCase().includes(needle) || t.tags.some((g) => g.toLowerCase().includes(needle)))
+    .filter((t) => !needle || t.title.toLowerCase().includes(needle) || (t.artist ?? '').toLowerCase().includes(needle) || t.tags.some((g) => g.toLowerCase().includes(needle)))
     .slice(0, 50);
   return (
     <div className="track-picker">
@@ -163,7 +163,7 @@ export const PlaylistEditorModal: React.FC<{
   const music = tracks.filter((t) => t.kind === 'music');
   const byId = new Map(music.map((t) => [t.id, t]));
   const q = query.trim().toLowerCase();
-  const shown = music.filter((t) => !q || t.title.toLowerCase().includes(q) || t.tags.some((g) => g.toLowerCase().includes(q)));
+  const shown = music.filter((t) => !q || t.title.toLowerCase().includes(q) || (t.artist ?? '').toLowerCase().includes(q) || t.tags.some((g) => g.toLowerCase().includes(q)));
   const move = (i: number, d: number) => {
     const j = i + d;
     if (j < 0 || j >= ids.length) return;

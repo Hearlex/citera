@@ -46,6 +46,7 @@ class TrackUpdatePayload(BaseModel):
     tags: list[str] | None = None
     loopable: bool | None = None
     kind: str | None = None
+    artist: str | None = None
 
 
 class TrackAnalysisUpdatePayload(BaseModel):
@@ -240,6 +241,7 @@ def create_app(db: Database | None = None, config: ServerConfig | None = None) -
         kind: str = Form("music"),
         title: str = Form(""),
         tags: str = Form(""),
+        artist: str = Form(""),
         loopable: str = Form("auto"),
         category: str = Form("Combat"),
         hotkey: str = Form(""),
@@ -277,6 +279,7 @@ def create_app(db: Database | None = None, config: ServerConfig | None = None) -
                     kind=kind,
                     tags=tag_list,
                     loopable=loop_flag,
+                    artist=artist,
                 )
                 created_tracks.append(track)
 
@@ -377,6 +380,7 @@ def create_app(db: Database | None = None, config: ServerConfig | None = None) -
             tags=payload.tags,
             loopable=payload.loopable,
             kind=payload.kind,
+            artist=payload.artist,
         )
         if not updated:
             raise HTTPException(status_code=404, detail="Audio not found")

@@ -36,6 +36,7 @@ def test_import_soundpacks_with_metadata(tmp_path: Path) -> None:
         json.dumps(
             {
                 "tags": ["celtic"],
+                "artist": "Kevin MacLeod",
                 "credit": "Kevin MacLeod (incompetech.com), CC BY 4.0",
                 "skip": ["preview_*"],
                 "files": {"Celtic_Impulse.wav": {"title": "Celtic Impulse", "tags": ["battle"]}},
@@ -61,8 +62,11 @@ def test_import_soundpacks_with_metadata(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
+    # a bundle dropped at the top level is not guessed as music
+    _wav(root / "SomeBundle" / "whoosh.wav", 600)
+
     res = import_soundpacks(db=db, root=root)
-    assert res["errors"] == []
+    assert len(res["errors"]) == 1 and res["errors"][0].startswith("SomeBundle: 1 file(s) skipped")
     assert res["imported_count"] == 7 and res["skipped_count"] == 0
     assert res["effect_groups_created"] == 2
 
@@ -70,6 +74,7 @@ def test_import_soundpacks_with_metadata(tmp_path: Path) -> None:
     assert "Preview clip" not in tracks  # skipped by pattern
     song = tracks["Celtic Impulse"]
     assert song["kind"] == "music" and song["credit"].startswith("Kevin MacLeod")
+    assert song["artist"] == "Kevin MacLeod" and tracks["Tavern Night"]["artist"] == ""
     assert {"celtic", "battle", "macleod"} <= set(song["tags"])
     amb = tracks["Tavern Night"]
     assert amb["kind"] == "ambience" and amb["loopable"] is True and "tabletop audio" in amb["tags"]

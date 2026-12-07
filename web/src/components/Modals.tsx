@@ -28,6 +28,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [files, setFiles] = useState<File[]>([]);
   const [title, setTitle] = useState('');
   const [tags, setTags] = useState('');
+  const [artist, setArtist] = useState('');
   const [category, setCategory] = useState('Combat');
   const [hotkey, setHotkey] = useState('');
   const [loopable, setLoopable] = useState<'auto' | 'true' | 'false'>('auto');
@@ -49,6 +50,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         kind,
         title,
         tags,
+        artist,
         loopable,
         category,
         hotkey,
@@ -139,6 +141,15 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               placeholder="e.g. celtic, cheerful, tavern"
               value={tags}
               onChange={(e) => setTags(e.target.value)}
+            />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+            <span>Artist</span>
+            <input
+              className="input-control"
+              placeholder="optional, e.g. Kevin MacLeod"
+              value={artist}
+              onChange={(e) => setArtist(e.target.value)}
             />
           </label>
         </div>
@@ -348,6 +359,7 @@ interface TrackEditModalProps {
 export const TrackEditModal: React.FC<TrackEditModalProps> = ({ sessionCode, track, onClose, onSaved }) => {
   const [title, setTitle] = useState(track.title);
   const [tags, setTags] = useState(track.tags.join(', '));
+  const [artist, setArtist] = useState(track.artist ?? '');
   const [kind, setKind] = useState<ChannelKind>(track.kind);
   const [busy, setBusy] = useState(false);
 
@@ -367,6 +379,11 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ sessionCode, tra
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
           <span>Tags (comma separated)</span>
           <input className="input-control" value={tags} onChange={(e) => setTags(e.target.value)} />
+        </label>
+
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+          <span>Artist</span>
+          <input className="input-control" value={artist} onChange={(e) => setArtist(e.target.value)} />
         </label>
 
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
@@ -403,6 +420,7 @@ export const TrackEditModal: React.FC<TrackEditModalProps> = ({ sessionCode, tra
                 await updateTrack(sessionCode, track.id, {
                   title,
                   tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
+                  artist,
                   kind,
                 });
                 onSaved();

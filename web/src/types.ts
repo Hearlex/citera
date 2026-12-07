@@ -55,6 +55,7 @@ export interface Track {
   external_id?: string;
   /** author / licence line from a sound pack */
   credit?: string;
+  artist?: string;
   start_sec?: number;
   youtube_id?: string;
   thumbnail_url?: string;

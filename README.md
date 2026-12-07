@@ -201,7 +201,8 @@ The certificate is created in `certs/` on first start. The database (`citera.db`
 - **Sound packs (bulk import):** put packs in the `soundpacks/` folder (created on first start, not tracked by git), then press **Import** in the library header.
   - `soundpacks/music/<pack>/` → music, `ambience/<pack>/` → looping layers, `effects/<pack>/` → soundboard pads.
   - Numbered effect files (`footstep00.ogg` … `footstep09.ogg`) become variants of one pad.
-  - A `citera.json` in any folder adds tags, an author/licence credit (shown on hover), loop, category, hotkey, ducking and per-file titles. It applies to everything below it. Full reference: `soundpacks/README.md`.
+  - A `citera.json` in any folder adds tags, the artist (shown on the card and searchable), an author/licence credit (shown on hover), loop, category, hotkey, ducking and per-file titles. It applies to everything below it. Full reference: `soundpacks/README.md`.
+  - Files outside `music/`, `ambience/` and `effects/` are skipped and listed after the import.
   - Importing again is safe: files already in the library are skipped, and new variants join their existing pad.
   - The upload window can also read any other folder on the server.
 - **YouTube:** paste a link; a `&t=90` start time works.

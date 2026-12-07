@@ -123,6 +123,7 @@ export const ControllerView: React.FC<ControllerViewProps> = ({
       if (!q) return true;
       return (
         tr.title.toLowerCase().includes(q) ||
+        (tr.artist ?? '').toLowerCase().includes(q) ||
         tr.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
@@ -454,6 +455,7 @@ export const ControllerView: React.FC<ControllerViewProps> = ({
                           </div>
                           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                             {track.kind === 'music' ? 'music' : 'ambience'}
+                            {track.artist ? ` · ${track.artist}` : ''}
                             {track.tags.length > 0 ? ` · ${track.tags.join(', ')}` : ''}
                           </div>
                           {track.kind === 'music' && !isYouTube && (

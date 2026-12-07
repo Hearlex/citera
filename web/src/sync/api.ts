@@ -62,6 +62,7 @@ export async function uploadAudioFiles(
     kind: ChannelKind;
     title: string;
     tags: string;
+    artist?: string;
     loopable: 'auto' | 'true' | 'false';
     category?: string;
     hotkey?: string;
@@ -75,6 +76,7 @@ export async function uploadAudioFiles(
   fd.append('kind', params.kind);
   fd.append('title', params.title);
   fd.append('tags', params.tags);
+  if (params.artist) fd.append('artist', params.artist);
   fd.append('loopable', params.loopable);
   if (params.category) fd.append('category', params.category);
   if (params.hotkey) fd.append('hotkey', params.hotkey);
@@ -112,7 +114,7 @@ export async function importLocalFolder(
 export async function updateTrack(
   code: string,
   trackId: string,
-  patch: Partial<Pick<Track, 'title' | 'tags' | 'loopable' | 'kind'>>,
+  patch: Partial<Pick<Track, 'title' | 'tags' | 'loopable' | 'kind' | 'artist'>>,
 ): Promise<Track> {
   const res = await fetch(`/api/tracks/${encodeURIComponent(trackId)}`, {
     method: 'PATCH',

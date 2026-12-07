@@ -109,6 +109,7 @@ class Database:
                 ("start_sec", "INTEGER NOT NULL DEFAULT 0"),
                 # author / licence line from a sound pack (CC BY needs it)
                 ("credit", "TEXT NOT NULL DEFAULT ''"),
+                ("artist", "TEXT NOT NULL DEFAULT ''"),
             ):
                 if col_name not in existing_cols:
                     self._conn.execute(f"ALTER TABLE tracks ADD COLUMN {col_name} {col_def}")
@@ -215,6 +216,7 @@ class Database:
             "analysis_error": row["analysis_error"] if "analysis_error" in keys else "",
             "source_hash": row["source_hash"],
             "credit": row["credit"] if "credit" in keys else "",
+            "artist": row["artist"] if "artist" in keys else "",
             "created_at": row["created_at"],
             "source": row["source"] if "source" in keys else "file",
             "external_id": row["external_id"] if "external_id" in keys else "",
@@ -326,6 +328,7 @@ class Database:
         external_id: str = "",
         start_sec: int = 0,
         credit: str = "",
+        artist: str = "",
     ) -> dict[str, Any]:
         tid = track_id or uuid.uuid4().hex[:12]
         now = _utc_now()
@@ -336,8 +339,8 @@ class Database:
                 INSERT INTO tracks (
                     id, title, kind, original_filename, original_path,
                     ogg_path, duration_ms, tags_json, loopable, analysis_status,
-                    source_hash, created_at, source, external_id, start_sec, credit
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', ?, ?, ?, ?, ?, ?)
+                    source_hash, created_at, source, external_id, start_sec, credit, artist
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     tid,
@@ -355,6 +358,7 @@ class Database:
                     external_id,
                     max(0, int(start_sec)),
                     credit.strip(),
+                    artist.strip(),
                 ),
             )
             self._conn.commit()
@@ -371,6 +375,7 @@ class Database:
         tags: list[str] | None = None,
         loopable: bool | None = None,
         kind: str | None = None,
+        artist: str | None = None,
     ) -> dict[str, Any] | None:
         with self._lock:
             existing = self.get_track(track_id)
@@ -384,14 +389,15 @@ class Database:
             )
             new_loop = existing["loopable"] if loopable is None else bool(loopable)
             new_kind = kind if kind in {"music", "ambience", "sfx"} else existing["kind"]
+            new_artist = artist.strip() if artist is not None else existing.get("artist", "")
 
             self._conn.execute(
                 """
                 UPDATE tracks
-                SET title = ?, tags_json = ?, loopable = ?, kind = ?
+                SET title = ?, tags_json = ?, loopable = ?, kind = ?, artist = ?
                 WHERE id = ?
                 """,
-                (new_title, json.dumps(new_tags, ensure_ascii=False), 1 if new_loop else 0, new_kind, track_id),
+                (new_title, json.dumps(new_tags, ensure_ascii=False), 1 if new_loop else 0, new_kind, new_artist, track_id),
             )
             self._conn.commit()
             updated = self.get_track(track_id)

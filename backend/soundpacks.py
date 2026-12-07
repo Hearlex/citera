@@ -14,6 +14,7 @@ deeper files override shallower ones:
     {
       "kind": "music" | "ambience" | "effects",
       "tags": ["fantasy", "tavern"],          # added to every file below
+      "artist": "Kevin MacLeod",
       "credit": "Kevin MacLeod (incompetech.com), CC BY 4.0",
       "loop": true,                           # music/ambience: loopable; effects: pad loops
       "skip": ["*_preview.*"],               # file patterns to leave out
@@ -21,7 +22,7 @@ deeper files override shallower ones:
       "duck": true,                           # effects: duck music/ambience while playing
       "favorite": false,                      # effects
       "group": "name" | "folder" | "file",    # effects: how files become pads (default: name)
-      "files": {"Song.mp3": {"title": "…", "tags": […], "credit": "…", "loop": false, "skip": true}},
+      "files": {"Song.mp3": {"title": "…", "tags": […], "artist": "…", "credit": "…", "loop": false, "skip": true}},
       "effects": {"Footstep": {"title": "Footsteps", "category": "Environment", "hotkey": "7",
                                "favorite": true, "loop": false, "duck": false}}
     }
@@ -72,10 +73,14 @@ make one "Footstep" pad that plays a random variant each time.
 Any folder may contain a `citera.json`. It applies to that folder and everything below it;
 a deeper file overrides a shallower one. Everything is optional.
 
+Files that are not inside `music/`, `ambience/` or `effects/` (and have no `"kind"` in a
+`citera.json`) are skipped and listed after the import.
+
 ```json
 {
   "kind": "ambience",
   "tags": ["fantasy", "tavern"],
+  "artist": "Tabletop Audio",
   "credit": "Tabletop Audio (tabletopaudio.com), CC BY-NC-ND 4.0",
   "loop": true,
   "skip": ["*_preview.*"],
@@ -96,6 +101,7 @@ a deeper file overrides a shallower one. Everything is optional.
 |---|---|
 | `kind` | `music`, `ambience` or `effects`. Normally the top folder decides. |
 | `tags` | Added to every file below (searchable in the library). Folder names are added as tags too. |
+| `artist` | Artist / creator, shown in the library and searchable. |
 | `credit` | Author / licence line, kept with every track (shown on hover in the library). Needed for CC BY music. |
 | `loop` | Music / ambience: loopable. Effects: the pad loops instead of playing once. |
 | `skip` | File name patterns to leave out. |
@@ -103,7 +109,7 @@ a deeper file overrides a shallower one. Everything is optional.
 | `duck` | Effects: turn music and ambience down while the effect plays (default: true). |
 | `favorite` | Effects: show the pad under Favourites. |
 | `group` | Effects: `name` (numbered files form one pad – default), `folder` (each folder is one pad), `file` (every file is its own pad). |
-| `files` | Per-file settings, by file name: `title`, `tags`, `credit`, `loop`, `skip: true`. |
+| `files` | Per-file settings, by file name: `title`, `tags`, `artist`, `credit`, `loop`, `skip: true`. |
 | `effects` | Per-pad settings, by pad name (as shown in Citera): `title`, `category`, `hotkey` (`0`–`9`), `favorite`, `loop`, `duck`. |
 
 Importing again is safe: files already in the library are skipped.
@@ -161,13 +167,13 @@ def _merged_meta(root: Path, folder: Path, cache: dict[Path, dict[str, Any]], er
     return merged
 
 
-def _kind_for(rel: Path, meta: dict[str, Any], default_kind: str) -> str:
+def _kind_for(rel: Path, meta: dict[str, Any]) -> str | None:
     if meta.get("kind"):
-        return KIND_ALIASES.get(str(meta["kind"]).lower(), default_kind)
+        return KIND_ALIASES.get(str(meta["kind"]).lower())
     for part in rel.parts[:-1]:
         if part.lower() in KIND_ALIASES:
             return KIND_ALIASES[part.lower()]
-    return default_kind
+    return None
 
 
 def _folder_tags(rel: Path) -> list[str]:
@@ -187,6 +193,10 @@ def import_soundpacks(
     errors: list[str] = []
     cache: dict[Path, dict[str, Any]] = {}
     files = sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED_AUDIO_EXTS)
+    # in a sound-pack layout (music/ ambience/ effects/), files outside those folders are left alone:
+    # guessing would turn a whole effects bundle into music
+    layout = any((root / sub).is_dir() for sub in ("music", "ambience", "effects"))
+    unsorted: dict[str, int] = {}
 
     imported: list[dict[str, Any]] = []
     skipped = 0
@@ -201,9 +211,15 @@ def import_soundpacks(
         fmeta = meta["files"].get(item.name) or {}
         if fmeta.get("skip") or any(fnmatch.fnmatch(item.name, pat) for pat in meta["skip"]):
             continue
-        kind = KIND_ALIASES.get(str(fmeta.get("kind", "")).lower()) or _kind_for(rel, meta, default_kind)
+        kind = KIND_ALIASES.get(str(fmeta.get("kind", "")).lower()) or _kind_for(rel, meta)
+        if kind is None:
+            if layout:
+                unsorted[rel.parts[0]] = unsorted.get(rel.parts[0], 0) + 1
+                continue
+            kind = default_kind
         tags = list(dict.fromkeys([*_folder_tags(rel), *meta["tags"], *[str(t) for t in fmeta.get("tags", [])]]))
         credit = str(fmeta.get("credit", meta.get("credit", "")) or "")
+        artist = str(fmeta.get("artist", meta.get("artist", "")) or "")
 
         try:
             existing = db.find_track_by_hash(compute_sha256(item))
@@ -223,6 +239,7 @@ def import_soundpacks(
                     loopable=False if kind == "sfx" else (bool(loop) if loop is not None else True),
                     deduplicate=True,
                     credit=credit,
+                    artist=artist,
                 )
                 imported.append(track)
         except Exception as exc:  # one broken file must not stop the whole import
@@ -255,6 +272,12 @@ def import_soundpacks(
         )
         if track["id"] not in pad["ids"]:
             pad["ids"].append(track["id"])
+
+    for top, count in unsorted.items():
+        errors.append(
+            f"{top}: {count} file(s) skipped, not inside music/, ambience/ or effects/ "
+            '(move the folder there, or add a citera.json with "kind")'
+        )
 
     created = updated = 0
     existing_groups = {(g["title"], g["category"]): g for g in db.list_effect_groups()}

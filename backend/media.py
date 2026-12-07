@@ -103,6 +103,7 @@ def ingest_audio_file(
     loopable: bool | None = None,
     deduplicate: bool = False,
     credit: str = "",
+    artist: str = "",
 ) -> dict[str, Any]:
     """Store original file in library/<id>/, transcode to OGG, and register in SQLite."""
     source_hash = compute_sha256(source_path)
@@ -135,6 +136,7 @@ def ingest_audio_file(
         loopable=is_loopable,
         source_hash=source_hash,
         credit=credit,
+        artist=artist,
     )
 
 
