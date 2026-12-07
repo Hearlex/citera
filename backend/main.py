@@ -37,6 +37,7 @@ from backend.certs import ensure_self_signed_cert
 from backend.config import IMPORT_DIR, LIBRARY_DIR, WEB_DIST_DIR, ServerConfig, detect_lan_ips, load_presets
 from backend.db import Database
 from backend.media import import_local_folder, ingest_audio_file
+from backend.soundpacks import ensure_soundpacks_dir
 from backend.ws import StateManager
 
 
@@ -302,7 +303,19 @@ def create_app(db: Database | None = None, config: ServerConfig | None = None) -
     @app.post("/api/library/import")
     async def import_folder(payload: FolderImportPayload, _: str = Depends(require_session)) -> dict[str, Any]:
         target = Path(payload.folder_path) if payload.folder_path else IMPORT_DIR
-        result = import_local_folder(db=database, folder_path=target, default_kind=payload.default_kind)
+        loop = asyncio.get_running_loop()
+
+        def progress(done: int, total: int) -> None:
+            # new cards appear in the library while a large pack is still being converted
+            if done % 10 == 0 or done == total:
+                asyncio.run_coroutine_threadsafe(
+                    state_mgr.broadcast_event("library_updated", {"import_done": done, "import_total": total}), loop
+                )
+
+        # converting a big pack takes minutes: off the event loop, so playback keeps running
+        result = await asyncio.to_thread(
+            import_local_folder, db=database, folder_path=target, default_kind=payload.default_kind, progress=progress
+        )
         await state_mgr.broadcast_event("library_updated")
         if cfg.enable_auto_analysis:
             for tr in result.get("tracks", []):
@@ -721,7 +734,7 @@ def create_app(db: Database | None = None, config: ServerConfig | None = None) -
     else:
         @app.get("/")
         def root_placeholder() -> JSONResponse:
-            return JSONResponse({"message": "Citera API fut. Buildeld a web/ frontendet (`npm run build`)."})
+            return JSONResponse({"message": "Citera API is running. Build the web/ frontend (`npm run build`)."})
 
     return app
 
@@ -740,6 +753,7 @@ def run() -> None:
         ssl_kwargs = {"ssl_certfile": str(cert_file), "ssl_keyfile": str(key_file)}
         scheme = "https"
 
+    ensure_soundpacks_dir(IMPORT_DIR)
     db = app.state.db
     code = db.get_setting("session_code", cfg.default_session_code)
     print(f"\n  Citera server starting ({scheme.upper()}):")

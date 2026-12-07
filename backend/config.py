@@ -12,7 +12,7 @@ from typing import Any
 BASE_DIR = Path(__file__).resolve().parent.parent
 LIBRARY_DIR = BASE_DIR / "library"
 CERTS_DIR = BASE_DIR / "certs"
-IMPORT_DIR = BASE_DIR / "import"
+IMPORT_DIR = BASE_DIR / "soundpacks"  # sound packs to import (not tracked by git)
 DB_PATH = BASE_DIR / "citera.db"
 PRESETS_PATH = BASE_DIR / "presets.json"
 WEB_DIST_DIR = BASE_DIR / "web" / "dist"

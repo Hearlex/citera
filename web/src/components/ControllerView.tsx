@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BookmarkPlus,
   Eraser,
+  FolderInput,
   ListMusic,
   Lock,
   Pencil,
@@ -23,7 +24,7 @@ import { AnalysisEditorModal } from './AnalysisEditorModal';
 import { AdaptivePanel, LoopCurrentButton, MasterColumn, SectionOrderModal } from './AdaptivePanel';
 import { YouTubeModal } from './YouTubeModal';
 import { SessionModal, TrackEditModal, UploadModal } from './Modals';
-import { createScene, deletePlaylist, deleteScene, reanalyzeAll, triggerTrackAnalysis } from '../sync/api';
+import { createScene, deletePlaylist, deleteScene, importLocalFolder, reanalyzeAll, triggerTrackAnalysis } from '../sync/api';
 import type { ConnectionStatus } from '../sync/ClientSync';
 
 interface ControllerViewProps {
@@ -55,6 +56,7 @@ export const ControllerView: React.FC<ControllerViewProps> = ({
   const [activeTab, setActiveTab] = useState<'pult' | 'effektek'>('pult');
   const [mobilePane, setMobilePane] = useState<'library' | 'now' | 'next' | 'master'>('now');
   const [search, setSearch] = useState('');
+  const [importing, setImporting] = useState(false);
   const [libKind, setLibKind] = useState<'all' | 'music' | 'ambience' | 'playlists'>('all');
   /** playlist editor: an existing list, 'new', or closed (null) */
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | 'new' | null>(null);
@@ -282,6 +284,33 @@ export const ControllerView: React.FC<ControllerViewProps> = ({
                     type="button"
                     className="btn"
                     style={{ padding: '4px 8px', fontSize: 11 }}
+                    disabled={importing}
+                    title="Import every new file from the server's soundpacks/ folder, with its citera.json settings"
+                    onClick={async () => {
+                      setImporting(true);
+                      try {
+                        const r = await importLocalFolder(sessionCode);
+                        const pads = (r.effect_groups_created ?? 0) + (r.effect_groups_updated ?? 0);
+                        const errs = r.errors?.length
+                          ? `\n\n${r.errors.length} problem(s):\n${r.errors.slice(0, 8).join('\n')}`
+                          : '';
+                        window.alert(
+                          `Imported ${r.imported_count} new file(s), ${pads} effect pad(s) created or extended, ${r.skipped_count} already in the library.${errs}`,
+                        );
+                      } catch (err) {
+                        window.alert(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
+                      } finally {
+                        setImporting(false);
+                        onRefreshLibrary();
+                      }
+                    }}
+                  >
+                    <FolderInput size={12} /> {importing ? 'Importing…' : 'Import'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '4px 8px', fontSize: 11 }}
                     title="Re-analyse every song with the latest analyser (can take a long time)"
                     onClick={async () => {
                       if (!window.confirm('Re-analyse every song? This can take a few minutes per song.')) return;
@@ -418,7 +447,7 @@ export const ControllerView: React.FC<ControllerViewProps> = ({
                   return (
                     <div key={track.id} className="library-item hv">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
-                        <div>
+                        <div title={track.credit || undefined}>
                           <div style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 5 }}>
                             {isYouTube && <span className="yt-badge" title="YouTube stream source">▶ YT</span>}
                             {track.title}

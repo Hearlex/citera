@@ -190,7 +190,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
         <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10, marginTop: 4 }}>
           <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 6 }}>
-            Or read a local folder on the server (empty: the <code>import/</code> folder):
+            Or read a local folder on the server (empty: the <code>soundpacks/</code> folder):
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <input

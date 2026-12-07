@@ -93,7 +93,14 @@ export async function importLocalFolder(
   code: string,
   folderPath?: string,
   defaultKind: ChannelKind = 'music',
-): Promise<{ folder: string; imported_count: number; skipped_count: number }> {
+): Promise<{
+  folder: string;
+  imported_count: number;
+  skipped_count: number;
+  effect_groups_created?: number;
+  effect_groups_updated?: number;
+  errors?: string[];
+}> {
   const res = await fetch('/api/library/import', {
     method: 'POST',
     headers: headers(code, { 'Content-Type': 'application/json' }),

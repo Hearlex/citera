@@ -107,6 +107,8 @@ class Database:
                 ("source", "TEXT NOT NULL DEFAULT 'file'"),
                 ("external_id", "TEXT NOT NULL DEFAULT ''"),
                 ("start_sec", "INTEGER NOT NULL DEFAULT 0"),
+                # author / licence line from a sound pack (CC BY needs it)
+                ("credit", "TEXT NOT NULL DEFAULT ''"),
             ):
                 if col_name not in existing_cols:
                     self._conn.execute(f"ALTER TABLE tracks ADD COLUMN {col_name} {col_def}")
@@ -212,6 +214,7 @@ class Database:
             "analysis_progress": row["analysis_progress"] if "analysis_progress" in keys else 0,
             "analysis_error": row["analysis_error"] if "analysis_error" in keys else "",
             "source_hash": row["source_hash"],
+            "credit": row["credit"] if "credit" in keys else "",
             "created_at": row["created_at"],
             "source": row["source"] if "source" in keys else "file",
             "external_id": row["external_id"] if "external_id" in keys else "",
@@ -322,6 +325,7 @@ class Database:
         source: str = "file",
         external_id: str = "",
         start_sec: int = 0,
+        credit: str = "",
     ) -> dict[str, Any]:
         tid = track_id or uuid.uuid4().hex[:12]
         now = _utc_now()
@@ -332,8 +336,8 @@ class Database:
                 INSERT INTO tracks (
                     id, title, kind, original_filename, original_path,
                     ogg_path, duration_ms, tags_json, loopable, analysis_status,
-                    source_hash, created_at, source, external_id, start_sec
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', ?, ?, ?, ?, ?)
+                    source_hash, created_at, source, external_id, start_sec, credit
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     tid,
@@ -350,6 +354,7 @@ class Database:
                     source,
                     external_id,
                     max(0, int(start_sec)),
+                    credit.strip(),
                 ),
             )
             self._conn.commit()

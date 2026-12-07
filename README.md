@@ -31,7 +31,7 @@ Music is analysed by local AI models: separated into instrument stems, cut into 
 
 **Library**
 - Upload audio files (mp3, wav, ogg, flac, m4a, aac, opus, webm). They are converted to OGG in the background.
-- Import a whole folder from the server's disk, with duplicates skipped.
+- Import whole sound packs at once from the `soundpacks/` folder, with credits, tags and pad settings from `citera.json`; duplicates are skipped.
 - Add **YouTube** videos as stream sources. Every speaker plays the video in its own embedded player, synced to the server clock.
 - Search by name or tag, and filter by All / Music / Ambience / Playlists.
 
@@ -198,8 +198,12 @@ The certificate is created in `certs/` on first start. The database (`citera.db`
 
 - **Upload:** choose the channel type (Music, Ambience or Effect), drop files, and optionally add a title and tags.
   - For effects, several files become random variants of one pad. You can also set a category and a hotkey.
-- **Folder import:** in the upload window, read a folder on the server. Leave it empty to use the `import/` folder.
-  - The channel type is guessed from the folder names (e.g. `ambience/`).
+- **Sound packs (bulk import):** put packs in the `soundpacks/` folder (created on first start, not tracked by git), then press **Import** in the library header.
+  - `soundpacks/music/<pack>/` → music, `ambience/<pack>/` → looping layers, `effects/<pack>/` → soundboard pads.
+  - Numbered effect files (`footstep00.ogg` … `footstep09.ogg`) become variants of one pad.
+  - A `citera.json` in any folder adds tags, an author/licence credit (shown on hover), loop, category, hotkey, ducking and per-file titles. It applies to everything below it. Full reference: `soundpacks/README.md`.
+  - Importing again is safe: files already in the library are skipped, and new variants join their existing pad.
+  - The upload window can also read any other folder on the server.
 - **YouTube:** paste a link; a `&t=90` start time works.
   - YouTube sources are not downloaded or analysed: fades, ducking and narration work, the adaptive faders do not.
 - **Analysis:** music is analysed automatically in the background.

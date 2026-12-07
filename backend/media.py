@@ -102,6 +102,7 @@ def ingest_audio_file(
     tags: list[str] | None = None,
     loopable: bool | None = None,
     deduplicate: bool = False,
+    credit: str = "",
 ) -> dict[str, Any]:
     """Store original file in library/<id>/, transcode to OGG, and register in SQLite."""
     source_hash = compute_sha256(source_path)
@@ -133,18 +134,8 @@ def ingest_audio_file(
         tags=tags or [],
         loopable=is_loopable,
         source_hash=source_hash,
+        credit=credit,
     )
-
-
-def _infer_kind_from_path(path: Path, default_kind: str) -> str:
-    parts = {p.lower() for p in path.parts}
-    if parts & {"ambience", "ambient", "kornyezet", "környezet"}:
-        return "ambience"
-    if parts & {"sfx", "effektek", "effects", "effect"}:
-        return "sfx"
-    if parts & {"music", "zene"}:
-        return "music"
-    return default_kind
 
 
 def import_local_folder(
@@ -152,32 +143,9 @@ def import_local_folder(
     db: Database,
     folder_path: Path | None = None,
     default_kind: str = "music",
+    progress: Any = None,
 ) -> dict[str, Any]:
-    """Scan a local folder recursively and import new audio tracks."""
-    root = folder_path or IMPORT_DIR
-    root.mkdir(parents=True, exist_ok=True)
-    imported: list[dict[str, Any]] = []
-    skipped = 0
+    """Scan a folder recursively and import new audio (sound-pack layout and citera.json metadata)."""
+    from backend.soundpacks import import_soundpacks
 
-    for item in sorted(root.rglob("*")):
-        if not item.is_file() or item.suffix.lower() not in SUPPORTED_AUDIO_EXTS:
-            continue
-        file_hash = compute_sha256(item)
-        if db.find_track_by_hash(file_hash):
-            skipped += 1
-            continue
-        inferred_kind = _infer_kind_from_path(item.relative_to(root), default_kind)
-        rel_tags = [p.lower() for p in item.relative_to(root).parts[:-1] if p.strip()]
-        track = ingest_audio_file(
-            db=db,
-            source_path=item,
-            original_filename=item.name,
-            title=item.stem.replace("_", " ").replace("-", " ").strip(),
-            kind=inferred_kind,
-            tags=rel_tags,
-            loopable=(inferred_kind == "ambience"),
-            deduplicate=True,
-        )
-        imported.append(track)
-
-    return {"folder": str(root), "imported_count": len(imported), "skipped_count": skipped, "tracks": imported}
+    return import_soundpacks(db=db, root=folder_path or IMPORT_DIR, default_kind=default_kind, progress=progress)

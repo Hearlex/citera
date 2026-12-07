@@ -15,6 +15,7 @@ citera.db-shm
 certs/
 library/
 import/
+soundpacks/
 temp_uploads/
 
 # Large model weights, local backups, experiment outputs

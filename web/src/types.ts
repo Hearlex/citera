@@ -53,6 +53,8 @@ export interface Track {
   created_at: string;
   source?: 'file' | 'youtube';
   external_id?: string;
+  /** author / licence line from a sound pack */
+  credit?: string;
   start_sec?: number;
   youtube_id?: string;
   thumbnail_url?: string;
