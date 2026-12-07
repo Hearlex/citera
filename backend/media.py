@@ -59,6 +59,8 @@ def transcode_to_ogg(source_path: Path, target_ogg: Path) -> tuple[Path, int]:
             "-i",
             str(source_path),
             "-vn",
+            "-ac",
+            "2",  # surround / quad field recordings play as stereo in the browser
             "-c:a",
             "libopus",
             "-b:a",
@@ -71,6 +73,8 @@ def transcode_to_ogg(source_path: Path, target_ogg: Path) -> tuple[Path, int]:
             "-i",
             str(source_path),
             "-vn",
+            "-ac",
+            "2",
             "-c:a",
             "libvorbis",
             "-q:a",
@@ -80,7 +84,7 @@ def transcode_to_ogg(source_path: Path, target_ogg: Path) -> tuple[Path, int]:
     ]
     for cmd in commands:
         try:
-            res = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=120)
+            res = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=900)  # long ambience recordings
             if res.returncode == 0 and target_ogg.exists() and target_ogg.stat().st_size > 0:
                 duration_ms = probe_duration_ms(target_ogg) or probe_duration_ms(source_path)
                 return target_ogg, duration_ms

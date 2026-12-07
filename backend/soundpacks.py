@@ -249,12 +249,14 @@ def import_soundpacks(
         if kind != "sfx":
             continue
         group_mode = str(meta.get("group", "name"))
+        # a per-file title names the pad too ("Sword Hit 01" and "Sword Hit 02" -> pad "Sword Hit")
+        stem = str(fmeta.get("title") or item.stem)
         if group_mode == "folder":
             name = pretty_title(item.parent.name)
         elif group_mode == "file":
-            name = pretty_title(item.stem)
+            name = pretty_title(stem)
         else:
-            name = variant_key(item.stem)
+            name = variant_key(stem)
         pmeta = meta["effects"].get(name) or {}
         title = str(pmeta.get("title") or name)
         category = str(pmeta.get("category") or meta.get("category") or "Environment")
