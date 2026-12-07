@@ -1,0 +1,36 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Web
+web/node_modules/
+web/dist/
+
+# Runtime data & certs
+citera.db
+citera.db-wal
+citera.db-shm
+certs/
+library/
+import/
+temp_uploads/
+
+# Large model weights, local backups, experiment outputs
+models/
+.checkpoints/
+backups/
+experiments/out/
+*.pdf
+
+# AI agent workspace and notes (not part of the program)
+.claude/
+CLAUDE.md
+AGENTS.md
+docs/
+experiments/
+checklist.md
+
+# Build info
+*.tsbuildinfo
