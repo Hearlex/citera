@@ -9,9 +9,11 @@ instead of silently falling back to frequency bands.
 
 from __future__ import annotations
 
+import gc
 import logging
 import math
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +82,41 @@ def _patch_xformers_for_windows() -> None:
         import types
 
         xo.fmha = types.SimpleNamespace()  # type: ignore[attr-defined]
+
+
+# The model takes ~1 minute to load and 10 GB of VRAM: it stays loaded while songs are queued
+# (release_sam() frees it when the queue runs empty). One lock: the model is not re-entrant.
+_SAM_CACHE: tuple[Any, Any] | None = None
+_SAM_LOCK = threading.RLock()
+
+
+def _get_sam(device):
+    global _SAM_CACHE
+    if _SAM_CACHE is None:
+        model, processor = load_sam()
+        _SAM_CACHE = (model.to(device).eval(), processor)
+    return _SAM_CACHE
+
+
+def release_sam() -> None:
+    """Free the cached SAM model and its VRAM (no-op when it is not loaded)."""
+    global _SAM_CACHE
+    with _SAM_LOCK:
+        if _SAM_CACHE is None:
+            return
+        _SAM_CACHE = None
+        gc.collect()
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:  # pragma: no cover
+            pass
+
+
+def sam_loaded() -> bool:
+    return _SAM_CACHE is not None
 
 
 def _model_id() -> str:
@@ -348,13 +385,18 @@ def run_sam_split(
     except Exception as exc:  # pragma: no cover - depends on the install
         raise SamUnavailable(f"PyTorch could not be loaded: {exc}") from exc
 
+    with _SAM_LOCK:
+        return _run_sam_split_locked(
+            other_path=other_path, track_dir=track_dir, track_id=track_id, prompts=prompts or SAM_PROMPTS, torch=torch
+        )
+
+
+def _run_sam_split_locked(*, other_path: Path, track_dir: Path, track_id: str, prompts: dict[str, str], torch):
     from backend.media import transcode_to_ogg
 
-    prompts = prompts or SAM_PROMPTS
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     try:
-        model, processor = load_sam()
-        model = model.to(device).eval()
+        model, processor = _get_sam(device)
     except Exception as exc:  # gated model / no HF login / no weights
         if "gated" in str(exc).lower() or "403" in str(exc) or "401" in str(exc):
             raise SamUnavailable(
@@ -433,9 +475,6 @@ def run_sam_split(
             transcode_to_ogg(wav, stems_dir / "other.ogg")
             energies["other"] = _rms(current) / base_rms
     finally:
-        del model
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
         for f in work_dir.glob("*.wav"):
             try:
                 f.unlink()

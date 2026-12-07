@@ -49,7 +49,16 @@ def run_track_analysis(
     save_analysis_json(track_dir, result.to_dict())
 
     report("stems", 10)
-    stems, stem_energies = separate_stems(audio_path, track_dir, track_id)
+    try:
+        stems, stem_energies = separate_stems(audio_path, track_dir, track_id)
+    except Exception as exc:
+        # the SAM model kept loaded from the previous song may leave too little VRAM: free it and retry once
+        from analysis.sam_split import release_sam, sam_loaded
+
+        if not (sam_loaded() and "out of memory" in str(exc).lower()):
+            raise
+        release_sam()
+        stems, stem_energies = separate_stems(audio_path, track_dir, track_id)
     result.stems = stems
     result.stem_energies = stem_energies
     result.progress = 55

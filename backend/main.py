@@ -315,15 +315,21 @@ def create_app(db: Database | None = None, config: ServerConfig | None = None) -
                     state_mgr.broadcast_event("library_updated", {"import_done": done, "import_total": total}), loop
                 )
 
+        def on_track(track: dict[str, Any]) -> None:
+            # each song is queued for analysis as soon as it is in: the GPU works while the rest converts
+            if cfg.enable_auto_analysis and track.get("kind") == "music":
+                asyncio.run_coroutine_threadsafe(analysis_queue.enqueue(track["id"]), loop)
+
         # converting a big pack takes minutes: off the event loop, so playback keeps running
         result = await asyncio.to_thread(
-            import_local_folder, db=database, folder_path=target, default_kind=payload.default_kind, progress=progress
+            import_local_folder,
+            db=database,
+            folder_path=target,
+            default_kind=payload.default_kind,
+            progress=progress,
+            on_track=on_track,
         )
         await state_mgr.broadcast_event("library_updated")
-        if cfg.enable_auto_analysis:
-            for tr in result.get("tracks", []):
-                if tr.get("kind") == "music":
-                    await analysis_queue.enqueue(tr["id"])
         return result
 
     @app.post("/api/library/youtube")
@@ -547,6 +553,9 @@ def create_app(db: Database | None = None, config: ServerConfig | None = None) -
             )
         except SamUnavailable as exc:
             return {"sam_status": "unavailable", "sam_error": str(exc)[:400], "stems": analysis.get("stems", {})}
+        finally:
+            if analysis_queue.is_idle():
+                await analysis_queue.release_gpu()
         database.save_track_analysis(track_id, refined)
         await state_mgr.broadcast_event("library_updated")
         return {

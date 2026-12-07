@@ -42,6 +42,16 @@ class AnalysisQueue:
                 pass
         self._executor.shutdown(wait=False, cancel_futures=True)
 
+    def is_idle(self) -> bool:
+        return self._active_id is None and self._queue.empty()
+
+    async def release_gpu(self) -> None:
+        """Free the SAM model kept loaded between queued songs (frees ~10 GB of VRAM)."""
+        from analysis.sam_split import release_sam
+
+        loop = self._loop or asyncio.get_running_loop()
+        await loop.run_in_executor(self._executor, release_sam)
+
     def queue_snapshot(self) -> dict[str, Any]:
         return {
             "active_track_id": self._active_id,
@@ -82,6 +92,8 @@ class AnalysisQueue:
             finally:
                 self._active_id = None
                 self._queue.task_done()
+            if self._queue.empty():
+                await self.release_gpu()
 
     async def _process_track(self, track_id: str) -> None:
         track = self.db.get_track(track_id)

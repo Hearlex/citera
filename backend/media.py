@@ -108,9 +108,10 @@ def ingest_audio_file(
     deduplicate: bool = False,
     credit: str = "",
     artist: str = "",
+    source_hash: str = "",
 ) -> dict[str, Any]:
     """Store original file in library/<id>/, transcode to OGG, and register in SQLite."""
-    source_hash = compute_sha256(source_path)
+    source_hash = source_hash or compute_sha256(source_path)
     if deduplicate:
         existing = db.find_track_by_hash(source_hash)
         if existing:
@@ -150,8 +151,11 @@ def import_local_folder(
     folder_path: Path | None = None,
     default_kind: str = "music",
     progress: Any = None,
+    on_track: Any = None,
 ) -> dict[str, Any]:
     """Scan a folder recursively and import new audio (sound-pack layout and citera.json metadata)."""
     from backend.soundpacks import import_soundpacks
 
-    return import_soundpacks(db=db, root=folder_path or IMPORT_DIR, default_kind=default_kind, progress=progress)
+    return import_soundpacks(
+        db=db, root=folder_path or IMPORT_DIR, default_kind=default_kind, progress=progress, on_track=on_track
+    )

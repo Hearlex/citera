@@ -35,7 +35,10 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
@@ -43,6 +46,8 @@ from backend.db import Database
 from backend.media import SUPPORTED_AUDIO_EXTS, compute_sha256, ingest_audio_file
 
 META_FILE = "citera.json"
+# parallel conversions (ffmpeg); leave a few cores for playback and the analysis
+IMPORT_WORKERS = max(1, min(8, (os.cpu_count() or 4) - 2))
 KIND_ALIASES = {
     "music": "music",
     "zene": "music",
@@ -186,6 +191,7 @@ def import_soundpacks(
     root: Path,
     default_kind: str = "music",
     progress: Callable[[int, int], None] | None = None,
+    on_track: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Import every new audio file under ``root``; effects become pads (effect groups) with variants."""
     root = root.resolve()
@@ -203,9 +209,9 @@ def import_soundpacks(
     # pad key -> settings and variant track ids (new or already in the library)
     pads: dict[tuple[str, str], dict[str, Any]] = {}
 
-    for n, item in enumerate(files, 1):
-        if progress:
-            progress(n, len(files))
+    # 1) plan: settings for every file (cheap, sequential)
+    plan: list[dict[str, Any]] = []
+    for item in files:
         rel = item.relative_to(root)
         meta = _merged_meta(root, item.parent, cache, errors)
         fmeta = meta["files"].get(item.name) or {}
@@ -217,35 +223,82 @@ def import_soundpacks(
                 unsorted[rel.parts[0]] = unsorted.get(rel.parts[0], 0) + 1
                 continue
             kind = default_kind
-        tags = list(dict.fromkeys([*_folder_tags(rel), *meta["tags"], *[str(t) for t in fmeta.get("tags", [])]]))
-        credit = str(fmeta.get("credit", meta.get("credit", "")) or "")
-        artist = str(fmeta.get("artist", meta.get("artist", "")) or "")
+        plan.append({"item": item, "rel": rel, "meta": meta, "fmeta": fmeta, "kind": kind})
 
+    # 2) hash + convert in parallel: ffmpeg is single-threaded, a big pack keeps every core busy
+    def hash_one(entry: dict[str, Any]) -> None:
         try:
-            existing = db.find_track_by_hash(compute_sha256(item))
-            if existing:
-                skipped += 1
-                track = existing
-            else:
-                loop = fmeta.get("loop", meta.get("loop"))
-                track = ingest_audio_file(
-                    db=db,
-                    source_path=item,
-                    original_filename=item.name,
-                    title=str(fmeta.get("title") or pretty_title(item.stem)),
-                    kind=kind,
-                    tags=tags,
-                    # effect variants play once; the pad itself carries the loop setting
-                    loopable=False if kind == "sfx" else (bool(loop) if loop is not None else True),
-                    deduplicate=True,
-                    credit=credit,
-                    artist=artist,
-                )
-                imported.append(track)
-        except Exception as exc:  # one broken file must not stop the whole import
-            errors.append(f"{rel}: {exc}")
-            continue
+            entry["hash"] = compute_sha256(entry["item"])
+        except Exception as exc:
+            entry["error"] = f"{entry['rel']}: {exc}"
 
+    with ThreadPoolExecutor(max_workers=IMPORT_WORKERS) as pool:
+        list(pool.map(hash_one, plan))
+
+    first_of_hash: dict[str, dict[str, Any]] = {}
+    to_ingest: list[dict[str, Any]] = []
+    for entry in plan:
+        if "error" in entry:
+            continue
+        existing = db.find_track_by_hash(entry["hash"])
+        if existing:
+            entry["track"] = existing
+            skipped += 1
+        elif entry["hash"] in first_of_hash:  # the same file twice in this import
+            entry["same_as"] = first_of_hash[entry["hash"]]
+            skipped += 1
+        else:
+            first_of_hash[entry["hash"]] = entry
+            to_ingest.append(entry)
+
+    done = 0
+    done_lock = threading.Lock()
+
+    def ingest_one(entry: dict[str, Any]) -> None:
+        nonlocal done
+        meta, fmeta, kind, item, rel = entry["meta"], entry["fmeta"], entry["kind"], entry["item"], entry["rel"]
+        tags = list(dict.fromkeys([*_folder_tags(rel), *meta["tags"], *[str(t) for t in fmeta.get("tags", [])]]))
+        loop = fmeta.get("loop", meta.get("loop"))
+        try:
+            entry["track"] = ingest_audio_file(
+                db=db,
+                source_path=item,
+                original_filename=item.name,
+                title=str(fmeta.get("title") or pretty_title(item.stem)),
+                kind=kind,
+                tags=tags,
+                # effect variants play once; the pad itself carries the loop setting
+                loopable=False if kind == "sfx" else (bool(loop) if loop is not None else True),
+                credit=str(fmeta.get("credit", meta.get("credit", "")) or ""),
+                artist=str(fmeta.get("artist", meta.get("artist", "")) or ""),
+                source_hash=entry["hash"],
+            )
+            if on_track:
+                on_track(entry["track"])
+        except Exception as exc:  # one broken file must not stop the whole import
+            entry["error"] = f"{rel}: {exc}"
+        with done_lock:
+            done += 1
+            if progress:
+                progress(done, len(to_ingest))
+
+    # music first, so its (long) analysis can start while the rest is still converting
+    order = sorted(to_ingest, key=lambda e: e["kind"] != "music")
+    with ThreadPoolExecutor(max_workers=IMPORT_WORKERS) as pool:
+        list(pool.map(ingest_one, order))
+
+    # 3) results and pads, in file order
+    new_ids = {id(e) for e in to_ingest}
+    for entry in plan:
+        if "same_as" in entry:
+            entry["track"] = entry["same_as"].get("track")
+        if "error" in entry or not entry.get("track"):
+            if "error" in entry:
+                errors.append(entry["error"])
+            continue
+        track, meta, fmeta, kind, item = entry["track"], entry["meta"], entry["fmeta"], entry["kind"], entry["item"]
+        if id(entry) in new_ids:
+            imported.append(track)
         if kind != "sfx":
             continue
         group_mode = str(meta.get("group", "name"))

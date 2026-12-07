@@ -65,7 +65,9 @@ def test_import_soundpacks_with_metadata(tmp_path: Path) -> None:
     # a bundle dropped at the top level is not guessed as music
     _wav(root / "SomeBundle" / "whoosh.wav", 600)
 
-    res = import_soundpacks(db=db, root=root)
+    seen: list[str] = []
+    res = import_soundpacks(db=db, root=root, on_track=lambda t: seen.append(t["kind"]))
+    assert sorted(seen) == ["ambience", "music"] + ["sfx"] * 5  # every new track is reported as it lands
     assert len(res["errors"]) == 1 and res["errors"][0].startswith("SomeBundle: 1 file(s) skipped")
     assert res["imported_count"] == 7 and res["skipped_count"] == 0
     assert res["effect_groups_created"] == 2
