@@ -17,6 +17,7 @@ library/
 import/
 soundpacks/
 temp_uploads/
+logs/
 
 # Large model weights, local backups, experiment outputs
 models/

@@ -755,7 +755,22 @@ def create_app(db: Database | None = None, config: ServerConfig | None = None) -
 app = create_app()
 
 
+def _enable_crash_log() -> None:
+    """A native crash (in torch/CUDA) kills the process without a Python traceback: dump every
+    thread's stack to logs/crash.log so the cause can be found afterwards."""
+    import faulthandler
+    from datetime import datetime
+
+    log_dir = Path(__file__).resolve().parent.parent / "logs"
+    log_dir.mkdir(exist_ok=True)
+    fh = open(log_dir / "crash.log", "a", encoding="utf-8")  # kept open for the process lifetime
+    fh.write(f"\n=== Citera started {datetime.now():%Y-%m-%d %H:%M:%S} ===\n")
+    fh.flush()
+    faulthandler.enable(file=fh, all_threads=True)
+
+
 def run() -> None:
+    _enable_crash_log()
     cfg = ServerConfig()
     ssl_kwargs: dict[str, Any] = {}
     scheme = "http"
