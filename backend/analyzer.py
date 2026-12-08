@@ -143,6 +143,7 @@ class AnalysisQueue:
         if not track or track.get("analysis_status") != "ready":
             return
         loop = self._loop or asyncio.get_running_loop()
+        await self.state_mgr.broadcast_event("library_updated")  # cards show "instruments in progress"
 
         def on_progress(step: str, pct: int) -> None:
             loop.call_soon_threadsafe(

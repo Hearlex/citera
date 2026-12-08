@@ -461,7 +461,13 @@ export const ControllerView: React.FC<ControllerViewProps> = ({
                           {track.kind === 'music' && !isYouTube && (
                             <div style={{ fontSize: 10, marginTop: 2, color: isReady ? 'var(--accent-next)' : track.analysis_status === 'error' ? 'var(--danger)' : 'var(--accent-now)' }}>
                               {isReady
-                                ? '● Analysed (stems + sections)'
+                                ? track.sam_status === 'done'
+                                  ? '● Analysed (stems + sections + instruments)'
+                                  : track.sam_status === 'running'
+                                  ? '● Analysed (stems + sections) · instruments in progress…'
+                                  : track.sam_status === 'pending'
+                                  ? '● Analysed (stems + sections) · instruments queued'
+                                  : '● Analysed (stems + sections)'
                                 : isAnalyzing
                                 ? `◌ Analysing: ${track.analysis_step || '...'} ${track.analysis_progress || 0}%`
                                 : track.analysis_status === 'error'

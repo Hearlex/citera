@@ -50,6 +50,8 @@ export interface Track {
   analysis_step?: string;
   analysis_progress?: number;
   analysis_error?: string;
+  /** phase 2 (SAM instruments) of a ready song: pending, running, done, skipped, off, unavailable */
+  sam_status?: string;
   created_at: string;
   source?: 'file' | 'youtube';
   external_id?: string;

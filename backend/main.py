@@ -232,10 +232,37 @@ def create_app(db: Database | None = None, config: ServerConfig | None = None) -
     # Library & Media
     # ------------------------------------------------------------------
 
+    sam_status_cache: dict[str, tuple[float, str]] = {}
+
+    def _sam_status(track_id: str) -> str:
+        """Phase-2 (SAM instruments) status of an analysed song, cached by analysis.json mtime."""
+        path = database.library_dir / track_id / "analysis.json"
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            return ""
+        cached = sam_status_cache.get(track_id)
+        if cached and cached[0] == mtime:
+            return cached[1]
+        try:
+            status = str((database.get_track_analysis(track_id) or {}).get("sam_status") or "")
+        except Exception:
+            status = ""
+        sam_status_cache[track_id] = (mtime, status)
+        return status
+
+    def _with_sam_status(tracks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        active = analysis_queue.queue_snapshot()["active_track_id"]
+        for tr in tracks:
+            if tr.get("kind") == "music" and tr.get("analysis_status") == "ready":
+                status = _sam_status(tr["id"])
+                tr["sam_status"] = "running" if status == "pending" and tr["id"] == active else status
+        return tracks
+
     @app.get("/api/library")
     def get_library(_: str = Depends(require_session)) -> dict[str, Any]:
         return {
-            "tracks": database.list_tracks(),
+            "tracks": _with_sam_status(database.list_tracks()),
             "effect_groups": database.list_effect_groups(),
             "scenes": database.list_scenes(),
             "playlists": database.list_playlists(),
