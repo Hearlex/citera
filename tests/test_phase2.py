@@ -115,7 +115,12 @@ def test_background_analysis_queue_with_mock_pipeline(tmp_path: Path) -> None:
     cfg = ServerConfig(https_enabled=False, default_session_code="KOCSMA-42", enable_auto_analysis=True)
     app = create_app(db=db, config=cfg)
 
-    def fake_run_track_analysis(*, track_id, track_dir, audio_path, duration_ms, existing_tags=None, on_progress=None):
+    refined: list[str] = []
+
+    def fake_run_track_analysis(
+        *, track_id, track_dir, audio_path, duration_ms, existing_tags=None, on_progress=None, defer_sam=False
+    ):
+        assert defer_sam  # the queue runs SAM as a separate second phase
         if on_progress:
             on_progress("stems", 25)
             on_progress("done", 100)
@@ -126,11 +131,20 @@ def test_background_analysis_queue_with_mock_pipeline(tmp_path: Path) -> None:
             duration_ms=duration_ms,
             bpm=112.0,
             sections=[{"id": "sec_0", "label": "Verse", "raw_label": "verse", "start": 0.0, "end": 1.0, "loopable": True}],
+            sam_status="pending",
         ).to_dict()
         save_analysis_json(track_dir, res)
         return {"analysis": res, "ai_tags": ["folk", "warm"], "merged_tags": list(existing_tags or []) + ["folk", "warm"]}
 
-    with patch("backend.analyzer.run_track_analysis", side_effect=fake_run_track_analysis):
+    def fake_refine(*, track_id, track_dir, tags, on_progress=None):
+        refined.append(track_id)
+        res = AnalysisResult(status="ready", step="done", progress=100, sam_status="done").to_dict()
+        save_analysis_json(track_dir, res)
+        return res
+
+    with patch("backend.analyzer.run_track_analysis", side_effect=fake_run_track_analysis), patch(
+        "backend.analyzer.refine_track_analysis", side_effect=fake_refine
+    ), patch("analysis.sam_split.release_sam"):
         with TestClient(app) as client:
             headers = {"X-Citera-Code": "KOCSMA-42"}
             up = client.post(
@@ -155,5 +169,11 @@ def test_background_analysis_queue_with_mock_pipeline(tmp_path: Path) -> None:
             assert final_track is not None
             assert final_track["analysis_status"] == "ready"
             assert "folk" in final_track["tags"]
+            for _ in range(40):  # phase 2 (SAM) follows once phase 1 is empty
+                if refined:
+                    break
+                time.sleep(0.05)
+            assert refined == [tid]
+            assert db.get_track_analysis(tid)["sam_status"] == "done"
 
     db.close()

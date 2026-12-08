@@ -131,9 +131,15 @@ def create_app(db: Database | None = None, config: ServerConfig | None = None) -
         """Queue every music file that was never analysed (older imports, restart mid-queue)."""
         count = 0
         for tr in database.list_tracks(kind="music"):
-            if tr.get("source", "file") == "file" and tr.get("analysis_status") in ("none", "pending", "analyzing"):
+            if tr.get("source", "file") != "file":
+                continue
+            if tr.get("analysis_status") in ("none", "pending", "analyzing"):
                 if await analysis_queue.enqueue(tr["id"]):
                     count += 1
+            elif tr.get("analysis_status") == "ready":
+                analysis = database.get_track_analysis(tr["id"]) or {}
+                if analysis.get("sam_status") == "pending":  # phase 2 (SAM) was not reached yet
+                    await analysis_queue.enqueue_sam(tr["id"])
         return count
 
     @app.on_event("startup")

@@ -100,7 +100,7 @@ class AnalysisResult:
     mood_tags: list[str] = field(default_factory=list)
     valence: float | None = None
     arousal: float | None = None
-    sam_status: str = "none"  # none | skipped | unavailable | done | no_match
+    sam_status: str = "none"  # none | pending (deferred, runs later) | skipped | unavailable | done | no_match
     sam_error: str | None = None
     sam_stems: list[str] = field(default_factory=list)
     split_status: str = "none"  # none | skipped | done | no_gain | error

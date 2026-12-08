@@ -30,7 +30,7 @@ export interface TrackAnalysis {
   mood_tags: string[];
   valence: number | null;
   arousal: number | null;
-  sam_status?: 'none' | 'skipped' | 'unavailable' | 'done' | 'no_match';
+  sam_status?: 'none' | 'pending' | 'skipped' | 'unavailable' | 'done' | 'no_match';
   sam_error?: string | null;
   sam_stems?: string[];
   split_status?: 'none' | 'skipped' | 'done' | 'no_gain' | 'error';

@@ -32,6 +32,7 @@ const STEP_LABELS: Record<string, string> = {
 
 const SAM_STATUS_LABELS: Record<string, string> = {
   none: 'not run',
+  pending: 'queued (runs after every song has its basic analysis)',
   skipped: 'not needed (the “other” stem is not dominant)',
   unavailable: 'SAM Audio model not available',
   done: 'done',

@@ -93,6 +93,15 @@ _SAM_LOCK = threading.RLock()
 def _get_sam(device):
     global _SAM_CACHE
     if _SAM_CACHE is None:
+        # free what the phase-1 models left in PyTorch's cache: SAM needs the card to itself
+        gc.collect()
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:  # pragma: no cover
+            pass
         model, processor = load_sam()
         model = model.to(device).eval()
         _chunk_codec_decode(model.audio_codec)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import fields
 from pathlib import Path
 from typing import Any, Callable
 
@@ -27,8 +28,13 @@ def run_track_analysis(
     duration_ms: int,
     existing_tags: list[str] | None = None,
     on_progress: ProgressCallback | None = None,
+    defer_sam: bool = False,
 ) -> dict[str, Any]:
-    """Run full Phase 2 GPU analysis on a music track and persist analysis.json + tags.json."""
+    """Run full Phase 2 GPU analysis on a music track and persist analysis.json + tags.json.
+
+    ``defer_sam``: skip the slow SAM instrument separation (sam_status "pending"); run
+    :func:`refine_track_analysis` later to add it.
+    """
     t_start = time.perf_counter()
 
     def report(step: str, pct: int) -> None:
@@ -95,53 +101,23 @@ def run_track_analysis(
     result.valence = tag_info["valence"]
     result.arousal = tag_info["arousal"]
 
-    # Phase 3: SAM Audio refinement of a dominant 'other' stem (orchestral music)
-    result.step = "sam"
-    result.progress = 92
-    save_analysis_json(track_dir, result.to_dict())
-    report("sam", 92)
-    from backend.config import load_presets
-
-    sam_threshold = float(load_presets().get("adaptive", {}).get("sam_other_energy_threshold", 0.35))
-    refined = apply_sam_to_analysis(
-        result.to_dict(),
-        track_dir=track_dir,
-        track_id=track_id,
-        tags=list(tag_info["ai_tags"]) + list(existing_tags or []),
-        threshold=sam_threshold,
-    )
-    result.stems = refined["stems"]
-    result.stem_energies = refined["stem_energies"]
-    result.sam_status = refined.get("sam_status", "skipped")
-    result.sam_error = refined.get("sam_error")
-    result.sam_stems = refined.get("sam_stems", [])
-
-    # Model-free split of a still-dominant 'other' stem (harmonic/percussive + bands)
-    result.step = "split"
-    result.progress = 95
-    save_analysis_json(track_dir, result.to_dict())
-    report("split", 95)
-    if result.sam_status in ("done", "off"):
-        # instruments were separated by SAM (or separation is switched off): 'other' stays one stem, no bands
-        result.split_status = "skipped"
+    if defer_sam:
+        # SAM runs later, alone on the GPU (it does not fit next to the other models in 16 GB):
+        # the song is usable now with its 6 stems; refine_track_analysis() adds the instruments
+        result.sam_status = "pending"
+        result.split_status = "none"
+        result.stem_roles = suggest_roles(result.stems, result.stem_energies)
+        _add_features(result, track_dir, report)
     else:
-        split_min = float(load_presets().get("adaptive", {}).get("split_other_min_share", 0.15))
-        refined = apply_split_to_analysis(result.to_dict(), track_dir=track_dir, track_id=track_id, min_share=split_min)
-        result.stems = refined["stems"]
-        result.stem_energies = refined["stem_energies"]
-        result.split_status = refined.get("split_status", "skipped")
-    result.stem_roles = suggest_roles(result.stems, result.stem_energies, existing=refined.get("stem_roles"))
-
-    # Busyness / brightness per stem and chroma (Energia + Szín use them live)
-    result.step = "features"
-    result.progress = 97
-    save_analysis_json(track_dir, result.to_dict())
-    report("features", 97)
-    from analysis.features import analyze_features
-
-    feats = analyze_features(track_dir, result.stems)
-    result.stem_activity = feats["stem_activity"]
-    result.chroma = feats["chroma"]
+        result.step = "sam"
+        result.progress = 92
+        save_analysis_json(track_dir, result.to_dict())
+        report("sam", 92)
+        tags = list(tag_info["ai_tags"]) + list(existing_tags or [])
+        refined = _sam_and_split(result.to_dict(), track_dir=track_dir, track_id=track_id, tags=tags, report=report)
+        for key in ("stems", "stem_energies", "sam_status", "sam_error", "sam_stems", "split_status", "stem_roles"):
+            setattr(result, key, refined.get(key, getattr(result, key)))
+        _add_features(result, track_dir, report)
 
     result.status = "ready"
     result.step = "done"
@@ -173,3 +149,68 @@ def run_track_analysis(
         "ai_tags": tag_info["ai_tags"],
         "merged_tags": combined,
     }
+
+
+def _add_features(result: AnalysisResult, track_dir: Path, report: Callable[[str, int], None]) -> None:
+    """Busyness / brightness per stem and chroma (Energia + Szín use them live)."""
+    from analysis.features import analyze_features
+
+    result.step = "features"
+    result.progress = 97
+    save_analysis_json(track_dir, result.to_dict())
+    report("features", 97)
+    feats = analyze_features(track_dir, result.stems)
+    result.stem_activity = feats["stem_activity"]
+    result.chroma = feats["chroma"]
+
+
+def _sam_and_split(
+    analysis: dict[str, Any], *, track_dir: Path, track_id: str, tags: list[str], report: Callable[[str, int], None]
+) -> dict[str, Any]:
+    """SAM refinement of a dominant 'other' stem, else the model-free split; then stem roles."""
+    from backend.config import load_presets
+
+    adaptive = load_presets().get("adaptive", {})
+    sam_threshold = float(adaptive.get("sam_other_energy_threshold", 0.35))
+    refined = apply_sam_to_analysis(analysis, track_dir=track_dir, track_id=track_id, tags=tags, threshold=sam_threshold)
+    report("split", 95)
+    if refined.get("sam_status") in ("done", "off"):
+        # instruments were separated by SAM (or separation is switched off): 'other' stays one stem, no bands
+        refined["split_status"] = "skipped"
+    else:
+        split_min = float(adaptive.get("split_other_min_share", 0.15))
+        refined = apply_split_to_analysis(refined, track_dir=track_dir, track_id=track_id, min_share=split_min)
+    refined["stem_roles"] = suggest_roles(refined["stems"], refined["stem_energies"], existing=refined.get("stem_roles"))
+    return refined
+
+
+def refine_track_analysis(
+    *, track_id: str, track_dir: Path, tags: list[str], on_progress: ProgressCallback | None = None
+) -> dict[str, Any]:
+    """Second pass for a song analysed with ``defer_sam``: SAM instruments (or the split), roles, features.
+
+    The song stays playable meanwhile; analysis.json is replaced only when everything is done.
+    """
+    from analysis.models import load_analysis_json
+
+    def report(step: str, pct: int) -> None:
+        if on_progress:
+            on_progress(step, pct)
+
+    t_start = time.perf_counter()
+    analysis = load_analysis_json(track_dir)
+    if analysis.get("status") != "ready" or not analysis.get("stems"):
+        raise RuntimeError("Run the analysis first")
+    report("sam", 10)
+    refined = _sam_and_split(dict(analysis), track_dir=track_dir, track_id=track_id, tags=tags, report=report)
+    known = {f.name for f in fields(AnalysisResult)}
+    result = AnalysisResult(**{k: v for k, v in refined.items() if k in known})
+    _add_features(result, track_dir, report)
+    result.status = "ready"
+    result.step = "done"
+    result.progress = 100
+    result.analysis_time_sec = round(float(analysis.get("analysis_time_sec") or 0) + time.perf_counter() - t_start, 2)
+    final = result.to_dict()
+    save_analysis_json(track_dir, final)
+    report("done", 100)
+    return final
